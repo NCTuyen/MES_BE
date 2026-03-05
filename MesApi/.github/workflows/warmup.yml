@@ -1,0 +1,44 @@
+name: Warm-up API
+
+on:
+  schedule:
+    # every 5 minutes
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ping health endpoint
+        env:
+          HEALTH_URL: ${{ secrets.WARMUP_URL }}
+        run: |
+          # Provide the target URL via repository secret `WARMUP_URL` (e.g. https://myapp.azurewebsites.net/health)
+          if [ -z "$HEALTH_URL" ]; then
+            echo "ERROR: repository secret WARMUP_URL is not set. Set it to the health endpoint URL (e.g. https://.../health)."
+            exit 1
+          fi
+
+          echo "Pinging $HEALTH_URL"
+
+          # Try up to 3 times with a short delay. Exit 0 on HTTP 200/204, fail otherwise.
+          attempts=0
+          max_attempts=3
+          while [ $attempts -lt $max_attempts ]; do
+            attempts=$((attempts+1))
+            start_ts=$(date +%s%3N 2>/dev/null || date +%s)
+            status_code=$(curl -s -o /dev/null -w "%{http_code}" "$HEALTH_URL" || echo "000")
+            end_ts=$(date +%s%3N 2>/dev/null || date +%s)
+            duration=$((end_ts - start_ts))
+            echo "Attempt $attempts: status=$status_code, duration=${duration}ms"
+            if [ "$status_code" = "200" ] || [ "$status_code" = "204" ]; then
+              echo "Health check successful"
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "Health check failed after $max_attempts attempts (last status: $status_code)"
+          exit 1
